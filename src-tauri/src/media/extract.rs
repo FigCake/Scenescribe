@@ -71,7 +71,7 @@ pub(super) fn work_key(req: &ExtractRequest) -> String {
         .filter_map(|e| Some((e.file_name(), stamp(&e.metadata().ok()?))))
         .collect();
     files.sort();
-    let s = format!("v2|{}|{size}|{mtime}|{files:?}|{:?}|{:?}|{}", req.input, req.dvd_title, req.track, req.channel);
+    let s = format!("v3|{}|{size}|{mtime}|{files:?}|{:?}|{:?}|{}", req.input, req.dvd_title, req.track, req.channel);
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.as_bytes() {
         h ^= *b as u64;
@@ -115,13 +115,21 @@ pub(super) fn channel_filter(channel: &str, channels: u32) -> Option<&'static st
     (channel == "center" && channels >= 3).then_some("pan=mono|c0=FC")
 }
 
-fn audio_filter(channel: &str, channels: u32) -> String {
-    let sync = "aresample=async=1:first_pts=0";
-    channel_filter(channel, channels).map_or(sync.into(), |pan| format!("{pan},{sync}"))
+pub(super) fn even_audio(map: String, pan: Option<&str>, rate: u64, channels: u32) -> Vec<String> {
+    let mut args = vec!["-map".into(), map];
+    args.extend(pan.into_iter().flat_map(|p| ["-af".into(), p.into()]));
+    args.extend(["-ac".into(), channels.to_string(), "-ar".into(), rate.to_string()]);
+    let rest = ["-c:a", "pcm_s16le", "-f", "null", "-", "-dec", "0:0", "-filter_complex", "[dec:0]aresample=async=1:first_pts=0[a]", "-map", "[a]"];
+    args.extend(rest.map(String::from));
+    args
 }
 
-fn keep_video_clock() -> impl Iterator<Item = String> {
-    ["-map", "0:V:0", "-c", "copy", "-bsf:v", "noise=drop=1", "-f", "null", "-"].into_iter().map(String::from)
+pub(super) fn keep_clock<S: AsRef<str>>(streams: &[S]) -> Vec<String> {
+    if streams.is_empty() {
+        return Vec::new();
+    }
+    let maps = streams.iter().flat_map(|s| ["-map", s.as_ref()]);
+    maps.chain(["-c", "copy", "-bsf", "noise=drop=1", "-f", "null", "-"]).map(String::from).collect()
 }
 
 pub fn extract(work_root: &Path, emit: &Emit, jobs: &Jobs, job_id: &str, req: &ExtractRequest) -> Result<ExtractResult, String> {
@@ -148,12 +156,10 @@ pub(super) fn extract_inner(work_root: &Path, emit: &Emit, job: &JobHandle, job_
             let info = probe(&req.input, false)?;
             let track = req.track.unwrap_or(0);
             let channels = info.audio.iter().find(|a| a.index == track).map(|a| a.channels).unwrap_or(2);
-            let mut args: Vec<String> = vec!["-i".into(), req.input.clone(), "-map".into(), format!("0:a:{track}"), "-vn".into(), "-sn".into(), "-dn".into()];
-            args.extend(["-af".into(), audio_filter(&req.channel, channels)]);
+            let mut args: Vec<String> = vec!["-i".into(), req.input.clone()];
+            args.extend(even_audio(format!("0:a:{track}"), channel_filter(&req.channel, channels), SAMPLE_RATE, 1));
             args.extend(output_args(&part));
-            if info.video.is_some() {
-                args.extend(keep_video_clock());
-            }
+            args.extend(keep_clock(&info.clock));
             run_ffmpeg(job, &args, info.duration_ms, Some(&mut rep), None)?;
         }
         if !complete(&part) {
@@ -203,18 +209,10 @@ pub(super) fn short_hash(s: &str) -> String {
 pub(super) fn extract_dvd(job: &JobHandle, req: &ExtractRequest, part: &Path, rep: &mut Reporter) -> Result<(), String> {
     let (title, pieces) = dvd_title_pieces(&req.input, req.dvd_title)?;
     let channels = title.audio.iter().find(|a| Some(a.stream_id) == req.track).map(|a| a.channels).unwrap_or(2);
-    let mut args: Vec<String> = vec![
-        "-map".into(),
-        match req.track {
-            Some(id) => format!("0:i:{id:#x}"),
-            None => "0:a:0".into(),
-        },
-        "-vn".into(),
-        "-sn".into(),
-    ];
-    args.extend(["-af".into(), audio_filter(&req.channel, channels)]);
+    let map = req.track.map_or("0:a:0".into(), |id| format!("0:i:{id:#x}"));
+    let mut args = even_audio(map, channel_filter(&req.channel, channels), SAMPLE_RATE, 1);
     args.extend(output_args(part));
-    args.extend(keep_video_clock());
+    args.extend(keep_clock(&["0:V:0"]));
     run_dvd_feed(job, pieces, args, rep)
 }
 

@@ -278,6 +278,7 @@ export interface SubtitleTrack {
 export interface MediaInfo {
   kind: 'file' | 'dvd';
   durationMs: number | null;
+  startMs: number;
   video: string | null;
   audio: AudioTrack[];
   subtitles: SubtitleTrack[];

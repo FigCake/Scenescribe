@@ -7,6 +7,7 @@ import { resolvedTrack } from './audio';
 import { runJob } from './jobs';
 
 const DIRECT_EXTS = ['mp4', 'm4v', 'webm'];
+const MAX_START_MS = 50;
 
 let video: HTMLVideoElement | null = null;
 
@@ -23,7 +24,7 @@ export function previewKey(p: Project): string {
 }
 
 export function canPlayDirectly(p: Project): boolean {
-  return p.media.kind === 'video' && !!p.media.path && DIRECT_EXTS.includes(extName(p.media.path)) && (p.audio.track ?? 0) === 0;
+  return p.media.kind === 'video' && !!p.media.path && DIRECT_EXTS.includes(extName(p.media.path)) && (p.audio.track ?? 0) === 0 && (get().mediaInfo?.startMs ?? 0) < MAX_START_MS;
 }
 
 export function playablePath(p: Project): string | null {

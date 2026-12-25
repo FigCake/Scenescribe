@@ -2,7 +2,7 @@ use crate::jobs::{Emit, Jobs};
 use serde::Deserialize;
 use std::fs;
 use std::path::Path;
-use super::extract::{complete, dvd_title_pieces, output_args, rename_part, run_dvd_feed, short_hash, work_key, Cleanup, ExtractRequest};
+use super::extract::{complete, dvd_title_pieces, even_audio, keep_clock, output_args, rename_part, run_dvd_feed, short_hash, work_key, Cleanup, ExtractRequest};
 use super::probe::probe;
 use super::{run_ffmpeg, Reporter};
 
@@ -50,22 +50,32 @@ pub fn make_preview(work_root: &Path, emit: &Emit, jobs: &Jobs, job_id: &str, re
     };
     let r = if req.kind == "dvd" {
         dvd_title_pieces(&req.input, req.dvd_title).and_then(|(_, pieces)| {
-            let mut args: Vec<String> = vec!["-map".into(), "0:v:0".into(), "-map".into(), match req.track {
-                Some(id) => format!("0:i:{id:#x}"),
-                None => "0:a:0?".into(),
-            }];
+            let mut args = match req.track {
+                Some(id) => even_audio(format!("0:i:{id:#x}"), None, 48000, 2),
+                None => vec!["-map".into(), "0:a:0?".into()],
+            };
+            args.extend(["-map".into(), "0:v:0".into()]);
             args.extend(video_args(true));
             run_dvd_feed(&job, pieces, args, &mut rep)
         })
     } else {
         probe(&req.input, false).and_then(|info| {
+            let track = req.track.unwrap_or(0);
             let mut args: Vec<String> = vec!["-i".into(), req.input.clone()];
             if req.kind == "audio" || info.video.is_none() {
-                args = vec!["-f".into(), "lavfi".into(), "-i".into(), "color=c=black:s=640x360:r=24".into(), "-i".into(), req.input.clone(), "-shortest".into(), "-map".into(), "0:v".into(), "-map".into(), format!("1:a:{}", req.track.unwrap_or(0))];
+                args = vec!["-f".into(), "lavfi".into(), "-i".into(), "color=c=black:s=640x360:r=24".into(), "-i".into(), req.input.clone()];
+                args.extend(even_audio(format!("1:a:{track}"), None, 48000, 2));
+                args.extend(["-map".into(), "0:v".into(), "-shortest".into()]);
             } else {
-                args.extend(["-map".into(), "0:V:0".into(), "-map".into(), format!("0:a:{}?", req.track.unwrap_or(0))]);
+                if info.audio.iter().any(|a| a.index == track) {
+                    args.extend(even_audio(format!("0:a:{track}"), None, 48000, 2));
+                }
+                args.extend(["-map".into(), "0:V:0".into()]);
             }
             args.extend(video_args(false));
+            if info.video.is_some() && req.kind != "audio" {
+                args.extend(keep_clock(&info.clock));
+            }
             run_ffmpeg(&job, &args, info.duration_ms, Some(&mut rep), None)
         })
     };
@@ -113,7 +123,8 @@ pub fn detect_shots(work_root: &Path, emit: &Emit, jobs: &Jobs, job_id: &str, in
     let _ = fs::remove_file(&out);
     let file = filter_path(&out);
     let vf = format!("scale=160:-2,select='gt(scene,{threshold})',metadata=print:file='{file}'");
-    let args: Vec<String> = vec!["-i".into(), input.into(), "-an".into(), "-sn".into(), "-dn".into(), "-vf".into(), vf, "-f".into(), "null".into(), "-".into()];
+    let mut args: Vec<String> = vec!["-i".into(), input.into(), "-an".into(), "-sn".into(), "-dn".into(), "-vf".into(), vf, "-f".into(), "null".into(), "-".into()];
+    args.extend(keep_clock(&info.clock));
     let mut rep = Reporter::new(emit, job_id, "shots");
     let r = run_ffmpeg(&job, &args, info.duration_ms, Some(&mut rep), None);
     jobs.finish(job_id);

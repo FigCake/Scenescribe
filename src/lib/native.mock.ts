@@ -276,11 +276,12 @@ export async function probeMedia(path: string, dvd: boolean): Promise<MediaInfo>
       { number: 2, vts: 2, durationMs: 6_131_000, chapters: 24, angles: 1, sizeBytes: 4.1e9, audio },
       { number: 3, vts: 3, durationMs: 1_200_000, chapters: 4, angles: 1, sizeBytes: 600e6, audio },
     ];
-    return { kind: 'dvd', durationMs: 6_131_000, video: null, audio: [], subtitles: [], dvd: { root: path, titles, mainTitle: 2, estimated: false } };
+    return { kind: 'dvd', durationMs: 6_131_000, startMs: 0, video: null, audio: [], subtitles: [], dvd: { root: path, titles, mainTitle: 2, estimated: false } };
   }
   return {
     kind: 'file',
     durationMs: 6_131_000,
+    startMs: mockFail.has('shifted') ? 30_000 : 0,
     video: 'h264 1920x1080 23.98fps',
     audio: [
       { index: 0, codec: 'ac3', channels: 6, language: null, title: 'Track A', isDefault: true },
@@ -482,9 +483,9 @@ export async function llmComplete(jobId: string, cfg: EngineConfig, system: stri
       characters: 'Clara → Mason: 존댓말\nMason → Clara: 존댓말\nNora → Clara: 반말',
       notes: 'Keep Mr. Mason as 메이슨 씨 throughout',
       people: [
-        { name: '클라라 리드', original: 'Clara Reed', note: 'Lead, runs the family shop' },
-        { name: '메이슨', original: 'Daniel Mason', note: 'Harbour master' },
-        { name: '노라 리드', original: 'Nora Reed', note: 'Elder sister' },
+        { name: '클라라', original: 'Clara', note: 'Lead, runs the family shop' },
+        { name: '메이슨', original: 'Mason', note: 'Harbour master' },
+        { name: '노라', original: 'Nora', note: 'Elder sister' },
       ],
       glossary: [
         { source: 'Oakfield', target: '오크필드' },
@@ -525,7 +526,7 @@ export async function llmComplete(jobId: string, cfg: EngineConfig, system: stri
         const tr = l.split(' ⇒ ')[1] ?? '';
         return `[${n}] register | Switched from formal to casual | ${tr} (검수)`;
       });
-    const text = [...out, '@ 민수 → 지영: 존댓말'].join('\n') || 'NONE';
+    const text = [...out, '@ 존 → 제인: 존댓말'].join('\n') || 'NONE';
     return { text, usage: { inputTokens: system.length + user.length, outputTokens: text.length, cacheReadTokens: 0, webSearches: 0, thinkingTokens: 0 }, truncated: false, model: cfg.model };
   }
   const speakers = system.includes('character number');

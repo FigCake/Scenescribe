@@ -66,24 +66,24 @@ describe('names in languages written without spaces', () => {
   const fix = (text: string, from: string, to: string) => applySpelling(text, { from, to });
 
   it('are fixed in Japanese, Chinese and Korean text', () => {
-    expect(fix('ジヨンは来ない', 'ジヨン', 'ジョン')).toBe('ジョンは来ない');
-    expect(fix('王小名在哪里', '王小名', '王小明')).toBe('王小明在哪里');
-    expect(fix('민쑤가 왔어', '민쑤', '민수')).toBe('민수가 왔어');
+    expect(fix('ジャンは来ない', 'ジャン', 'ジョン')).toBe('ジョンは来ない');
+    expect(fix('约汉在哪里', '约汉', '约翰')).toBe('约翰在哪里');
+    expect(fix('제임쓰가 왔어', '제임쓰', '제임스')).toBe('제임스가 왔어');
     expect(fix('Jonさんが来た', 'Jon', 'John')).toBe('Johnさんが来た');
   });
 
   it('are not fixed inside a longer name', () => {
-    expect(fix('ジョンソンさん', 'ジョン', 'ジヨン')).toBe('ジョンソンさん');
-    expect(fix('김민쑤가', '민쑤', '민수')).toBe('김민쑤가');
-    expect(fix('이나영이 왔다', '이나', '리나')).toBe('이나영이 왔다');
-    expect(fix('이나한테서 왔다', '이나', '리나')).toBe('리나한테서 왔다');
+    expect(fix('ジョンソンさん', 'ジョン', 'ジャン')).toBe('ジョンソンさん');
+    expect(fix('존제임쓰가', '제임쓰', '제임스')).toBe('존제임쓰가');
+    expect(fix('제인스가 왔다', '제인', '제니')).toBe('제인스가 왔다');
+    expect(fix('제인한테서 왔다', '제인', '제니')).toBe('제니한테서 왔다');
     expect(fix('나는데', '나는', '너는')).toBe('나는데');
     expect(fix('Jonathan', 'Jon', 'John')).toBe('Jonathan');
     expect(fix('森林', '林', '森')).toBe('森林');
   });
 
   it('do not grow when the new name contains the old one', () => {
-    for (const [text, from, to] of [['東京へ', '東京', '東京都'], ['민수가', '민수', '민수아'], ['Jon came', 'Jon', 'Jon Smith'], ['スミスさん', 'スミス', 'ジョン・スミス']]) {
+    for (const [text, from, to] of [['東京へ', '東京', '東京都'], ['제인이', '제인', '제인아'], ['Jon came', 'Jon', 'Jon Smith'], ['スミスさん', 'スミス', 'ジョン・スミス']]) {
       const once = fix(text, from, to);
       expect(once).toContain(to);
       expect(fix(once, from, to)).toBe(once);

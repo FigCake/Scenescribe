@@ -385,7 +385,7 @@ mod e2e {
             return;
         };
         let engine = Engine { dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("engine/whisper"), sherpa_dir: crate::voice::default_engine_dir(), cuda_dll: PathBuf::new(), cuda_runtime: PathBuf::new() };
-        let root = std::env::temp_dir().join(format!("홍길동 테스트 {}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("제인 테스트 {}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("models")).unwrap();
         fs::copy(&tiny, root.join("models/ggml-base.bin")).unwrap();

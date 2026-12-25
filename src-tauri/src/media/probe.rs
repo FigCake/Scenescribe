@@ -34,10 +34,13 @@ pub struct SubtitleTrack {
 pub struct MediaInfo {
     pub kind: String,
     pub duration_ms: Option<u64>,
+    pub start_ms: u64,
     pub video: Option<String>,
     pub audio: Vec<AudioTrack>,
     pub subtitles: Vec<SubtitleTrack>,
     pub dvd: Option<DvdInfo>,
+    #[serde(skip)]
+    pub clock: Vec<String>,
 }
 
 pub fn is_text_subtitle(codec: &str) -> bool {
@@ -51,10 +54,12 @@ pub fn probe(path: &str, is_dvd: bool) -> Result<MediaInfo, String> {
         return Ok(MediaInfo {
             kind: "dvd".into(),
             duration_ms: main.map(|t| t.duration_ms).filter(|d| *d > 0),
+            start_ms: 0,
             video: None,
             audio: main.map(|t| dvd_tracks(&t.audio)).unwrap_or_default(),
             subtitles: Vec::new(),
             dvd: Some(info),
+            clock: Vec::new(),
         });
     }
     if !Path::new(path).exists() {
@@ -105,11 +110,14 @@ pub fn parse_probe(text: &str) -> MediaInfo {
     static TITLE: OnceLock<Regex> = OnceLock::new();
     static SIZE: OnceLock<Regex> = OnceLock::new();
     static FPS: OnceLock<Regex> = OnceLock::new();
+    static START: OnceLock<Regex> = OnceLock::new();
     let dur = re(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", &DUR);
     let stream = re(r"^\s*Stream #0:(\d+)(?:\[0x[0-9a-fA-F]+\])?(?:\(([^)]*)\))?(?:\[0x[0-9a-fA-F]+\])?:\s*(Video|Audio|Subtitle):\s*(.*)$", &STREAM);
     let title = re(r"^\s+title\s*:\s*(.+)$", &TITLE);
     let size = re(r"\b(\d{2,5})x(\d{2,5})\b", &SIZE);
     let fps = re(r"([\d.]+) fps", &FPS);
+    let start = re(r"Duration:.*\bstart: (\d+(?:\.\d+)?)", &START);
+    let start_ms = start.captures(text).and_then(|c| c[1].parse::<f64>().ok()).map_or(0, |s| (s * 1000.0).round() as u64);
 
     let duration_ms = dur.captures(text).map(|c| {
         let h: f64 = c[1].parse().unwrap_or(0.0);
@@ -124,6 +132,7 @@ pub fn parse_probe(text: &str) -> MediaInfo {
     let mut last_audio: Option<usize> = None;
     let mut last_sub: Option<usize> = None;
     let mut in_stream_meta = false;
+    let mut clock = Vec::new();
     for line in text.lines() {
         if let Some(c) = stream.captures(line) {
             in_stream_meta = true;
@@ -147,10 +156,16 @@ pub fn parse_probe(text: &str) -> MediaInfo {
                 if video.is_none() && !rest.contains("attached pic") {
                     let codec = rest.split([',', ' ']).next().unwrap_or("").to_string();
                     let wh = size.captures(rest).map(|s| format!(" {}x{}", &s[1], &s[2])).unwrap_or_default();
+                    if !wh.is_empty() {
+                        clock.push("0:V:0".to_string());
+                    }
                     let f = fps.captures(rest).map(|s| format!(" {}fps", &s[1])).unwrap_or_default();
                     video = Some(format!("{codec}{wh}{f}"));
                 }
             } else {
+                if rest.contains(" Hz") && !rest.contains(" 0 channels") {
+                    clock.push(format!("0:a:{}", audio.len()));
+                }
                 let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
                 let codec = parts.first().map(|s| s.split(' ').next().unwrap_or(s)).unwrap_or("").to_string();
                 let layout = parts.get(2).copied().unwrap_or("");
@@ -190,7 +205,7 @@ pub fn parse_probe(text: &str) -> MediaInfo {
             a.is_default = true;
         }
     }
-    MediaInfo { kind: "file".into(), duration_ms, video, audio, subtitles, dvd: None }
+    MediaInfo { kind: "file".into(), duration_ms, start_ms, video, audio, subtitles, dvd: None, clock }
 }
 
 pub(super) fn channels_of(layout: &str) -> u32 {

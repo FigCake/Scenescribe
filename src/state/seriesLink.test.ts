@@ -30,10 +30,10 @@ it('Changing a shared item and moving straight to another episode writes the ser
   files.set(S, serializeSeriesFile('Show', base, []));
   set({ project: { ...base }, path: 'C:/s/ep1.scenescribe', series: { path: S, title: 'Show', episodes: [] } });
   startSeriesSync();
-  updateProject((p) => ({ ...p, glossary: [{ source: 'Jaehyun', target: '재현' }] }));
+  updateProject((p) => ({ ...p, glossary: [{ source: 'Joanna', target: '조안나' }] }));
   set({ project: { ...createProject('G'), seriesPath: S, createdAt: 'other' }, path: 'C:/s/ep2.scenescribe' });
-  await vi.waitFor(() => expect(JSON.parse(files.get(S)!).glossary).toEqual([{ source: 'Jaehyun', target: '재현' }]));
-  await vi.waitFor(() => expect(get().project.glossary).toEqual([{ source: 'Jaehyun', target: '재현' }]));
+  await vi.waitFor(() => expect(JSON.parse(files.get(S)!).glossary).toEqual([{ source: 'Joanna', target: '조안나' }]));
+  await vi.waitFor(() => expect(get().project.glossary).toEqual([{ source: 'Joanna', target: '조안나' }]));
   expect(get().path).toBe('C:/s/ep2.scenescribe');
 });
 

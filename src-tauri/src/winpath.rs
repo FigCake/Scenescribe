@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn engine_paths_relative_to_work_folder_avoid_user_name() {
-        let r = relative(Path::new("/u/홍길동/app/work/asr/x/tmp"), Path::new("/u/홍길동/app/models/ggml.bin")).unwrap();
+        let r = relative(Path::new("/u/제인/app/work/asr/x/tmp"), Path::new("/u/제인/app/models/ggml.bin")).unwrap();
         assert_eq!(r, Path::new("../../../../models/ggml.bin"));
         assert!(r.to_string_lossy().is_ascii());
     }

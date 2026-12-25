@@ -265,6 +265,69 @@ mod e2e {
     }
 
     #[test]
+    fn every_tool_counts_from_the_first_track() {
+        if !have_ffmpeg() {
+            eprintln!("ffmpeg not found, skipped");
+            return;
+        }
+        let d = tmp("clock");
+        let src = d.join("tracks.ts");
+        ff(&[
+            "-f", "lavfi", "-i", "color=c=black:s=160x120:r=25:d=8,drawbox=c=white:t=fill:enable='gte(t,5)'",
+            "-f", "lavfi", "-i", "aevalsrc='if(gte(t,5),0.8*sin(2*PI*1000*t),0)':s=48000:d=8",
+            "-filter_complex", "[0:v]trim=start=2[v];[1:a]asplit[a][b];[b]atrim=start=3[c]",
+            "-map", "[v]", "-map", "[a]", "-map", "[c]", "-c:v", "mpeg2video", "-c:a", "ac3", src.to_str().unwrap(),
+        ]);
+        let (input, jobs, work) = (src.to_string_lossy().into_owned(), Jobs::default(), d.join("work"));
+        for track in [0, 1] {
+            let req = ExtractRequest { input: input.clone(), kind: "video".into(), dvd_title: None, track: Some(track), channel: "mix".into(), cleanup: Cleanup::default() };
+            let b = fs::read(extract(&work, &quiet_emit(), &jobs, "c", &req).unwrap().wav_path).unwrap();
+            let at = b[78..].chunks_exact(2).position(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs() > 8000).unwrap() / 16;
+            assert!((at as i64 - 5000).abs() < 60, "track {track}: tone at {at} ms");
+        }
+        let preview = make_preview(&work, &quiet_emit(), &jobs, "p", &PreviewRequest { input: input.clone(), kind: "video".into(), dvd_title: None, track: Some(1) }).unwrap();
+        for file in [&input, &preview] {
+            let shots = detect_shots(&work, &quiet_emit(), &jobs, "s", file, 0.3).unwrap();
+            assert!(shots.len() == 1 && (shots[0] as i64 - 5000).abs() < 60, "{file}: {shots:?}");
+        }
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn sound_stays_in_step_when_its_format_changes() {
+        if !have_ffmpeg() {
+            eprintln!("ffmpeg not found, skipped");
+            return;
+        }
+        let d = tmp("format");
+        let part = |name: &str, sound: &str, offset: &str| {
+            let p = d.join(name);
+            ff(&["-f", "lavfi", "-i", "color=c=black:s=160x120:r=25:d=6", "-f", "lavfi", "-i", sound, "-c:v", "mpeg2video", "-c:a", "mp2", "-output_ts_offset", offset, p.to_str().unwrap()]);
+            fs::read(p).unwrap()
+        };
+        let mut both = part("a.ts", "anullsrc=r=44100:cl=stereo:d=6", "0");
+        both.extend(part("b.ts", "aevalsrc='if(gte(t,2),0.8*sin(2*PI*1000*t),0)':s=48000:d=6", "6"));
+        let src = d.join("both.ts");
+        fs::write(&src, both).unwrap();
+        let (input, jobs, work) = (src.to_string_lossy().into_owned(), Jobs::default(), d.join("work"));
+        let req = |input: String| ExtractRequest { input, kind: "video".into(), dvd_title: None, track: Some(0), channel: "mix".into(), cleanup: Cleanup::default() };
+        let preview = make_preview(&work, &quiet_emit(), &jobs, "p", &PreviewRequest { input: input.clone(), kind: "video".into(), dvd_title: None, track: Some(0) }).unwrap();
+        for file in [input, preview] {
+            let b = fs::read(extract(&work, &quiet_emit(), &jobs, "e", &req(file.clone())).unwrap().wav_path).unwrap();
+            let at = b[78..].chunks_exact(2).position(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs() > 8000).unwrap() / 16;
+            assert!((at as i64 - 8000).abs() < 100, "{file}: tone at {at} ms");
+        }
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn unreadable_tracks_are_left_out_of_the_clock() {
+        let i = super::probe::parse_probe("  Duration: 00:00:10.01, start: 1.400000, bitrate: 255 kb/s\n  Stream #0:0[0x100]: Video: mpeg2video (Main), yuv420p(tv), 320x240, 25 fps\n  Stream #0:1[0x101]: Audio: ac3, 0 channels, fltp\n  Stream #0:2[0x102]: Audio: ac3, 48000 Hz, mono, fltp\n");
+        assert_eq!((i.start_ms, i.clock), (1400, vec!["0:V:0".to_string(), "0:a:1".into()]));
+        assert!(super::probe::parse_probe("  Stream #0:0: Video: h264, none, 90k tbr\n").clock.is_empty());
+    }
+
+    #[test]
     fn extracts_embedded_text_subtitles() {
         if !have_ffmpeg() {
             eprintln!("ffmpeg not found, skipped");
