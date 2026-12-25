@@ -1,6 +1,6 @@
 # Scenescribe
 
-Windows app for subtitling foreign films: transcribe on your PC, translate with AI, review against the video, export .srt, .vtt or .ass.
+Windows app for subtitling foreign-language videos: transcribe on your PC, translate with AI, review against the video, export .srt, .vtt or .ass.
 
 ## Build
 
