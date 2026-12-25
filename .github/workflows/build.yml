@@ -1,0 +1,262 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  artifacts:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    name: Clean up old installers
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const keep = 2;
+            const all = await github.paginate(github.rest.actions.listArtifactsForRepo, { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 });
+            const live = all.filter((a) => !a.expired).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            for (const a of live.slice(keep)) {
+              await github.rest.actions.deleteArtifact({ owner: context.repo.owner, repo: context.repo.repo, artifact_id: a.id });
+              core.info(`Deleted: ${a.name} (${a.created_at}, ${Math.round(a.size_in_bytes / 1e6)}MB)`);
+            }
+            core.info(`Kept: ${Math.min(keep, live.length)}`);
+
+  cuda:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    name: CUDA backend
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Read engine versions
+        id: ver
+        shell: bash
+        run: |
+          echo "whisper=$(sed -n "s/^export const WHISPER_VERSION = '\(.*\)';/\1/p" scripts/build-whisper.mjs)" >> "$GITHUB_OUTPUT"
+          echo "cuda=$(sed -n "s/^export const CUDA_BUILD_REV = '\(.*\)';/\1/p" scripts/build-whisper.mjs)" >> "$GITHUB_OUTPUT"
+
+      - name: CUDA backend cache
+        id: cuda-cache
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/engine/cuda
+          key: whisper-cuda-${{ runner.os }}-${{ steps.ver.outputs.whisper }}-${{ steps.ver.outputs.cuda }}
+
+      - name: Install CUDA Toolkit 12.8 (no cache only)
+        if: steps.cuda-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $v = "12.8.1"
+          curl.exe -sSL -o "$env:RUNNER_TEMP\cuda.exe" "https://developer.download.nvidia.com/compute/cuda/$v/network_installers/cuda_${v}_windows_network.exe"
+          $sig = Get-AuthenticodeSignature "$env:RUNNER_TEMP\cuda.exe"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'NVIDIA') { throw "CUDA installer signature check failed: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          $p = Start-Process "$env:RUNNER_TEMP\cuda.exe" -ArgumentList "-s nvcc_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 thrust_12.8 visual_studio_integration_12.8" -Wait -PassThru
+          $cp = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          if (-not (Test-Path "$cp\bin\nvcc.exe")) { throw "nvcc install failed (exit $($p.ExitCode))" }
+          & "$cp\bin\nvcc.exe" --version
+          Add-Content $env:GITHUB_ENV "CUDA_PATH=$cp"
+          Add-Content $env:GITHUB_PATH "$cp\bin"
+
+      - name: Build CUDA backend (no cache only, slow)
+        if: steps.cuda-cache.outputs.cache-hit != 'true'
+        run: node scripts/build-whisper.mjs --cuda
+
+      - name: Check
+        shell: bash
+        run: |
+          ls -la src-tauri/engine/cuda
+          test -f src-tauri/engine/cuda/ggml-cuda.dll
+
+  windows:
+    needs: [cuda, artifacts]
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Frontend checks and tests
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: ffmpeg cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe
+            src-tauri/binaries/FFMPEG-LICENSE.txt
+            src-tauri/binaries/FFMPEG-SOURCE.txt
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/fetch-ffmpeg.mjs') }}
+
+      - name: Prepare ffmpeg
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/fetch-ffmpeg.mjs
+          FF=src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe
+          "$FF" -hide_banner -demuxers | grep -i dvd || true
+          echo "SCENESCRIBE_FFMPEG=$GITHUB_WORKSPACE/$FF" >> "$GITHUB_ENV"
+
+      - name: Read engine versions
+        id: ver
+        shell: bash
+        run: |
+          echo "whisper=$(sed -n "s/^export const WHISPER_VERSION = '\(.*\)';/\1/p" scripts/build-whisper.mjs)" >> "$GITHUB_OUTPUT"
+          echo "cuda=$(sed -n "s/^export const CUDA_BUILD_REV = '\(.*\)';/\1/p" scripts/build-whisper.mjs)" >> "$GITHUB_OUTPUT"
+
+      - name: Get CUDA backend (from the cuda job)
+        uses: actions/cache/restore@v4
+        with:
+          path: src-tauri/engine/cuda
+          key: whisper-cuda-${{ runner.os }}-${{ steps.ver.outputs.whisper }}-${{ steps.ver.outputs.cuda }}
+          fail-on-cache-miss: true
+
+      - name: Check CUDA backend
+        shell: bash
+        run: |
+          ls -la src-tauri/engine/cuda
+          test -f src-tauri/engine/cuda/ggml-cuda.dll
+
+      - name: Transcription engine cache
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/engine/whisper
+          key: whisper-${{ runner.os }}-vulkan-${{ hashFiles('scripts/build-whisper.mjs') }}
+
+      - name: Install Vulkan SDK
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $v = "1.4.313.0"
+          curl.exe -sSL -o "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          $sig = Get-AuthenticodeSignature "$env:RUNNER_TEMP\VulkanSDK-Installer.exe"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'LunarG') { throw "Vulkan SDK installer signature check failed: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\Bin"
+
+      - name: Build transcription engine (whisper.cpp + Vulkan)
+        run: node scripts/build-whisper.mjs
+
+      - name: Check transcription engine runs
+        shell: bash
+        run: |
+          ls src-tauri/engine/whisper
+          ./src-tauri/engine/whisper/whisper-cli.exe --help | head -3
+          test -f src-tauri/engine/whisper/ggml-vulkan.dll
+
+      - name: Prepare voice detection engine (sherpa-onnx)
+        shell: bash
+        run: |
+          node scripts/fetch-sherpa.mjs
+          ls src-tauri/engine/sherpa
+          test -f src-tauri/engine/sherpa/sherpa-onnx-c-api.dll
+          test -f src-tauri/engine/sherpa/onnxruntime.dll
+
+      - name: Build installer
+        run: npx tauri build
+
+      - name: Backend lint (clippy)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --release --all-targets -- -D warnings
+
+      - name: Prepare real transcription test (non-ASCII folder, tiny model)
+        shell: pwsh
+        run: |
+          $base = "https://huggingface.co"
+          $m = @(
+            @{ f = "tiny.bin"; u = "$base/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin"; h = "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21" },
+            @{ f = "vad.bin"; u = "$base/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin"; h = "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987" }
+          )
+          foreach ($x in $m) {
+            $p = Join-Path $env:RUNNER_TEMP $x.f
+            curl.exe -sSL -o $p $x.u
+            if ((Get-FileHash $p -Algorithm SHA256).Hash.ToLower() -ne $x.h) { throw "Hash mismatch: $($x.f)" }
+          }
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.Rate = -1
+          $speech = Join-Path $env:RUNNER_TEMP "speech.wav"
+          $s.SetOutputToWaveFile($speech)
+          $s.Speak("Good morning. Today we are going to the train station. Where is the key? I cannot find it.")
+          $s.Dispose()
+          Add-Content $env:GITHUB_ENV "SCENESCRIBE_TEST_SPEECH=$speech"
+          Add-Content $env:GITHUB_ENV "SCENESCRIBE_TEST_TINY=$(Join-Path $env:RUNNER_TEMP 'tiny.bin')"
+          Add-Content $env:GITHUB_ENV "SCENESCRIBE_TEST_VAD=$(Join-Path $env:RUNNER_TEMP 'vad.bin')"
+
+      - name: Backend tests (including real ffmpeg extraction)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release -- --nocapture
+
+      - name: CUDA on a PC without NVIDIA does not hang
+        shell: bash
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/vad.bin" https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin
+          "$SCENESCRIBE_FFMPEG" -hide_banner -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t 1 -c:a pcm_s16le "$RUNNER_TEMP/s.wav"
+          GGML_BACKEND_PATH="$PWD/src-tauri/engine/cuda/ggml-cuda.dll" GGML_VK_VISIBLE_DEVICES=" " \
+            ./src-tauri/engine/whisper/whisper-vad-speech-segments.exe -f "$RUNNER_TEMP/s.wav" -vm "$RUNNER_TEMP/vad.bin" -ug -np 2>&1 | tail -8
+
+      - name: Install and uninstall (check leftovers)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Scenescribe'
+          if (-not (Test-Path (Join-Path $dir 'scenescribe.exe'))) { throw "Not installed: $dir" }
+          if (-not (Test-Path (Join-Path $dir 'engine/sherpa/onnxruntime.dll'))) { throw 'Engine files not installed' }
+          foreach ($f in 'licenses/LICENSE.txt', 'licenses/PRIVACY.txt', 'licenses/THIRD-PARTY-NOTICES.txt', 'licenses/FFMPEG-LICENSE.txt', 'licenses/GPL-3.0.txt', 'licenses/FFMPEG-SOURCE.txt', 'licenses/WHISPER-LICENSE.txt') { if (-not (Test-Path (Join-Path $dir $f))) { throw "Notice not installed: $f" } }
+          $assoc = 'HKCU:/Software/Classes/.scenescribe'
+          if (-not (Test-Path $assoc)) { throw 'Project file association not registered' }
+          $progId = (Get-ItemProperty $assoc).'(default)'
+          $open = (Get-ItemProperty "HKCU:/Software/Classes/$progId/shell/open/command").'(default)'
+          if ($open -notlike '*scenescribe.exe*%1*') { throw "Unexpected project open command: $open" }
+          Get-ChildItem $dir -Recurse | Measure-Object -Property Length -Sum | ForEach-Object { "Installed size: {0:N0} MB" -f ($_.Sum / 1MB) }
+          $data = Join-Path $env:LOCALAPPDATA 'com.scenescribe'
+          New-Item -ItemType Directory -Force (Join-Path $data 'work/asr') | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $data 'models') | Out-Null
+          Set-Content (Join-Path $data 'work/asr/base.wav') 'x'
+          Set-Content (Join-Path $data 'models/m.bin') 'x'
+          Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $dir); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { Get-ChildItem $dir -Recurse | ForEach-Object { $_.FullName }; throw "Install folder left after uninstall" }
+          if (Test-Path (Join-Path $data 'work')) { throw 'Work files left after uninstall' }
+          if (-not (Test-Path (Join-Path $data 'models/m.bin'))) { throw 'Models deleted although app data removal was not chosen' }
+          $reg = Get-ChildItem 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Scenescribe' }
+          if ($reg) { throw 'Still listed in installed programs after uninstall' }
+          if ((Get-ItemProperty $assoc -ErrorAction SilentlyContinue).'(default)') { throw 'Project file association left after uninstall' }
+          Remove-Item -Recurse -Force $data
+          'Install and uninstall check passed'
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: scenescribe-windows-installer
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7

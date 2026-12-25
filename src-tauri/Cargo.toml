@@ -1,0 +1,46 @@
+[package]
+name = "scenescribe"
+version = "1.0.0"
+description = "Scenescribe — AI Subtitling Studio"
+edition = "2021"
+rust-version = "1.82"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Scenescribe"]
+publish = false
+
+[lib]
+name = "scenescribe_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chardetng = "1"
+encoding_rs = "0.8"
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
+libloading = "0.8"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "linux-native"] }
+ring = "0.17"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip", "win-system-proxy"] }
+winreg = "0.55"
+windows = { version = "0.62.2", features = ["Win32_Globalization", "Win32_System_Com", "Win32_Foundation"] }
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Globalization", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Threading"] }

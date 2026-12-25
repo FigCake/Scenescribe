@@ -1,0 +1,129 @@
+:root {
+  --font: 'Pretendard Variable', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --latin: 'Archivo Variable', 'Pretendard Variable', 'Malgun Gothic', sans-serif;
+  --mono: 'Geist Mono Variable', 'Pretendard Variable', ui-monospace, Consolas, 'Malgun Gothic', monospace;
+
+  --bg: #fafaf8;
+  --panel: #f2f2ef;
+  --surface: #ffffff;
+  --ink: #141412;
+  --ink-2: #57534b;
+  --muted: #85817a;
+  --line: #141412;
+  --hair: #dedcd6;
+  --hair-2: #ebeae6;
+  --green: #009246;
+  --green-ink: #00773a;
+  --red: #ce2b37;
+  --red-ink: #b11f2b;
+  --hl: rgba(206, 43, 55, 0.2);
+  --sel: rgba(0, 146, 70, 0.1);
+  --hover: rgba(20, 20, 18, 0.045);
+  --sheet-shadow: 0 1px 0 rgba(20, 20, 18, 0.05), 0 8px 18px -10px rgba(20, 20, 18, 0.45);
+  --edge: 1px 0 0 rgba(20, 20, 18, 0.12), 10px 0 22px -16px rgba(20, 20, 18, 0.5);
+  --shadow: 0 0 0 1px rgba(20, 20, 18, 0.1), 0 18px 40px -16px rgba(20, 20, 18, 0.45);
+  --backdrop: rgba(20, 20, 18, 0.28);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23n)'/%3E%3C/svg%3E");
+  --screen: #0e0e0d;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #171715;
+  --panel: #1d1d1a;
+  --surface: #2a2925;
+  --ink: #eeebe3;
+  --ink-2: #aba79c;
+  --muted: #7d7a71;
+  --line: #eeebe3;
+  --hair: #36352f;
+  --hair-2: #272622;
+  --green: #1fa866;
+  --green-ink: #3cc781;
+  --red: #ff4b3e;
+  --red-ink: #ff6f64;
+  --hl: rgba(255, 75, 62, 0.28);
+  --sel: rgba(31, 168, 102, 0.16);
+  --hover: rgba(238, 235, 227, 0.05);
+  --sheet-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 10px 22px -10px rgba(0, 0, 0, 0.9);
+  --edge: 1px 0 0 rgba(255, 255, 255, 0.06), 10px 0 24px -14px rgba(0, 0, 0, 0.9);
+  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 20px 44px -16px rgba(0, 0, 0, 0.9);
+  --backdrop: rgba(0, 0, 0, 0.5);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23n)'/%3E%3C/svg%3E");
+  --screen: #000000;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.5 var(--font);
+  letter-spacing: -0.006em;
+  font-feature-settings: 'tnum';
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+textarea,
+input[type='text'],
+input[type='number'],
+input:not([type]) {
+  user-select: text;
+  cursor: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+::selection {
+  background: var(--green);
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+.muted {
+  color: var(--muted);
+}

@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Whisper (ggml conversion by whisper.cpp)",
+    "use": "Speech recognition (Whisper models)",
+    "author": "OpenAI",
+    "license": "MIT",
+    "source": "https://github.com/openai/whisper",
+    "download": "https://huggingface.co/ggerganov/whisper.cpp"
+  },
+  {
+    "name": "Parakeet Ultra (ONNX int8 conversion by sherpa-onnx)",
+    "use": "Speech recognition (Parakeet model)",
+    "author": "Moondream, based on Parakeet TDT 0.6B v3 by NVIDIA",
+    "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+    "changes": "Converted to ONNX and quantized to int8 by the sherpa-onnx project. Neither Moondream nor NVIDIA endorses Scenescribe.",
+    "source": "https://huggingface.co/moondream/parakeet-ultra",
+    "download": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8"
+  },
+  {
+    "name": "Silero VAD v6.2.0 (ggml conversion by whisper.cpp)",
+    "use": "Finding speech before transcribing",
+    "author": "Silero Team",
+    "license": "MIT",
+    "source": "https://github.com/snakers4/silero-vad",
+    "download": "https://huggingface.co/ggml-org/whisper-vad"
+  },
+  {
+    "name": "CAM++ speaker model (speech_campplus_sv_zh_en_16k-common_advanced)",
+    "use": "Telling voices apart",
+    "author": "3D-Speaker project (Alibaba Tongyi Lab)",
+    "license": "Apache-2.0",
+    "source": "https://github.com/modelscope/3D-Speaker",
+    "download": "https://huggingface.co/csukuangfj/speaker-embedding-models"
+  }
+]
